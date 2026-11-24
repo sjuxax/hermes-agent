@@ -22,9 +22,12 @@ from .auth import broker_token_request, discover_client
 INFERENCE_BASE_URL = "https://generativelanguage.googleapis.com/v1alpha"
 
 # Hardcoded because the per-user-quota endpoint has no model listing a user token may read (its
-# /models answers 403 ACCESS_TOKEN_SCOPE_INSUFFICIENT). Quota is per model, so lite stays last as the
-# reserve once the larger models are exhausted.
-FALLBACK_MODELS = ("gemini-3.1-pro", "gemini-4-argon", "gemini-3.8-flash", "gemini-3.5-flash-lite")
+# /models answers 403 ACCESS_TOKEN_SCOPE_INSUFFICIENT). The first entry is the default model. Quota is
+# per model, so lite stays last as the reserve once the larger models are exhausted.
+FALLBACK_MODELS = (
+    "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-4-argon",
+    "gemini-3.1-pro", "gemini-3.8-flash", "gemini-3.5-flash-lite",
+)
 
 # The broker owns client_id/scope (discovered per login); refresh needs neither, the broker adds them.
 _BASE_CFG = OAuthPKCEConfig(
@@ -50,6 +53,14 @@ class SolsticeProfile(ProviderProfile):
 
         allowed = {"api_key", "base_url", "default_headers", "timeout", "http_client"}
         return SolsticeClient(**{k: v for k, v in client_kwargs.items() if k in allowed})
+
+    def build_extra_body(self, *, session_id: str | None = None, **context: Any) -> dict[str, Any]:
+        """Native ``thinking_config``, as the ``gemini`` provider sends it: the native client reads only that
+        key, so without it a reasoning effort, or thinking off for a title, never reached the model."""
+        from agent.reasoning_effort import gemini_thinking_config
+
+        thinking_config = gemini_thinking_config(context.get("model"), context.get("reasoning_config"))
+        return {"thinking_config": thinking_config} if thinking_config else {}
 
     def get_max_tokens(self, model: str | None) -> int | None:
         return None  # output caps are the backend's; a Hermes default would truncate long answers
